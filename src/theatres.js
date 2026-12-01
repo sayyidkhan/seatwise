@@ -25,51 +25,6 @@ function block(level, { id, name, total, rows, x, z, y = 0, turn = 0, rise = .27
   };
 }
 
-const sandsStalls = 'Stalls';
-const dress = 'Dress Circle';
-const grand = 'Grand Circle';
-
-function numberAcrossRows(sections) {
-  const blocks = new Map(sections.map(section => [section.id, section]));
-  for (const tier of ['S', 'D', 'G']) {
-    const left = blocks.get(tier + '-L');
-    const centre = blocks.get(tier + '-C');
-    const right = blocks.get(tier + '-R');
-    centre.rowSeatStarts = left.rowSeatCounts.map(count => count + 1);
-    right.rowSeatStarts = centre.rowSeatCounts.map((count, row) => count + left.rowSeatCounts[row] + 1);
-  }
-  return sections;
-}
-
-export const sands = {
-  id: 'sands', path: 'mbs', theatre: true,
-  name: 'Sands Theatre', type: 'Theatre', place: 'Marina Bay Sands, Singapore',
-  description: 'Plan your sightline from the Stalls, Dress Circle or Grand Circle.',
-  color: '#eeb267', upholstery: '#ac4040', stage: { width: 17.8, depth: 7.3, height: 1.14 },
-  officialVenue: 'https://www.marinabaysands.com/content/dam/singapore/marinabaysands/master/main/home/entertainment/Grand-Theatre-Seating-Plan.pdf',
-  sections: numberAcrossRows([
-    block(sandsStalls, { id: 'PIT', name: 'Orchestra pit', total: 71, rows: 3, x: 0, z: 2.4, category: 'pit', prefix: 'P', rowSpacing: .72 }),
-    ...[[-12.1, 280, -19, 'L'], [0, 607, 0, 'C'], [12.1, 280, 19, 'R']].map(([x, total, turn, side]) =>
-      block(sandsStalls, { id: 'S-' + side, name: 'Stalls ' + ({ L: 'Left', C: 'Centre', R: 'Right' })[side], total, rows: 23, x, z: x ? 7.4 : 7,
-        turn, rise: .23, seatSpacing: .43, rake: .046, accessible: x ? 2 : 0 })),
-    ...[[-9.5, 32, -16, 'L'], [0, 79, 0, 'C'], [9.5, 32, 16, 'R']].map(([x, total, turn, side]) =>
-      block(dress, { id: 'D-' + side, name: 'Dress Circle ' + ({ L: 'Left', C: 'Centre', R: 'Right' })[side], total, rows: 4, x, z: x ? 21.8 : 23,
-        y: 5.8, turn, rise: .35, rake: .05 })),
-    ...Array.from({ length: 6 }, (_, index) => {
-      const side = index < 3 ? 1 : -1;
-      return block(dress, { id: 'B' + (index + 1), name: 'Box ' + (index + 1), total: index % 3 === 1 ? 5 : 6,
-        rows: 2, x: 14 * side, z: 11 + (index % 3) * 3, y: 5.3, turn: side * 48, category: 'vip-box' });
-    }),
-    ...[[-11, 177, -22, 'L'], [0, 372, 0, 'C'], [11, 177, 22, 'R']].map(([x, total, turn, side]) =>
-      block(grand, { id: 'G-' + side, name: 'Grand Circle ' + ({ L: 'Left', C: 'Centre', R: 'Right' })[side], total, rows: 18, x, z: x ? 26 : 29,
-        y: 9.7, turn, rise: .37, seatSpacing: .47, rake: .07, accessible: x ? 1 : 0 })),
-    ...[-1, 1].map((side, index) => block(grand, {
-      id: 'B' + (index + 7), name: 'Box ' + (index + 7), total: 7, rows: 2, x: 14 * side, z: 21, y: 9.7,
-      turn: side * 46, category: 'vip-box',
-    })),
-  ]),
-};
-
 const starTiers = [
   {
     level: 'Stalls', y: .12, rise: .30, rowSpacing: .79,

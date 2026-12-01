@@ -1,3 +1,4 @@
+import { readBrandColors } from './brand.js';
 import { makeSeats, seatColor, sectionCategories } from './venues.js';
 
 function setup(canvas) {
@@ -34,6 +35,7 @@ function footprint(cx, cz, width, depth) {
 export function drawThumbnail(canvas, venue) {
   const { ctx, width, height } = setup(canvas);
   if (width < 2 || height < 2) return;
+  const { black } = readBrandColors();
   const seats = makeSeats(venue);
   const centerZ = Math.max(...seats.map(seat => seat.z)) * .43;
   const isometric = (x, z, y = 0) => [x * .92 + (z - centerZ) * .56, (z - centerZ) * .36 - x * .22 - y * .66];
@@ -50,7 +52,7 @@ export function drawThumbnail(canvas, venue) {
   const floor = (positions, y, fill, stroke) => polygon(ctx, positions.map(([x, z]) => point(x, z, y)), fill, stroke);
   const gradient = ctx.createRadialGradient(width * .56, height * .44, 5, width * .56, height * .44, width * .6);
   gradient.addColorStop(0, venue.color + '30');
-  gradient.addColorStop(1, '#160f15');
+  gradient.addColorStop(1, black);
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, width, height);
   ctx.lineWidth = .6;
@@ -68,7 +70,7 @@ export function drawThumbnail(canvas, venue) {
   if (venue.stage) {
     const { width: stageWidth, depth, runway } = venue.stage;
     const stage = footprint(0, -depth / 2, stageWidth, depth);
-    floor(stage, -1.3, '#190e14', venue.color + '6b');
+    floor(stage, -1.3, black, venue.color + '6b');
     floor(stage, 0, venue.color + '53', venue.color + 'c5');
     if (runway) floor(footprint(0, runway / 2, 2.8, runway), 0, venue.color + '62', venue.color + '90');
   } else {
@@ -93,7 +95,70 @@ export function drawThumbnail(canvas, venue) {
   ctx.globalAlpha = 1;
 }
 
+function paintSandsContext(ctx, width, height, project, bounds, stage, desk, level, theme) {
+  const { minX, maxX, maxZ } = bounds;
+  const roomEdge = Math.max(Math.abs(minX), maxX) + 1.25;
+  const halfStage = stage.width / 2;
+  const backdrop = ctx.createRadialGradient(width * .48, height * .30, 4, width * .48, height * .30, width * .68);
+  backdrop.addColorStop(0, theme.raised);
+  backdrop.addColorStop(1, theme.black);
+  ctx.fillStyle = backdrop;
+  ctx.fillRect(0, 0, width, height);
+  polygon(ctx, [
+    [-halfStage - .9, -stage.depth], [halfStage + .9, -stage.depth], [roomEdge - 1.2, 6],
+    [roomEdge, maxZ], [roomEdge * .79, maxZ + .9], [-roomEdge * .79, maxZ + .9],
+    [-roomEdge, maxZ], [-roomEdge + 1.2, 6],
+  ].map(point => project(...point)), theme.panel, theme.controlBorder);
+
+  ctx.beginPath();
+  ctx.moveTo(...project(-halfStage, -.25));
+  ctx.lineTo(...project(-halfStage, -stage.depth + .95));
+  ctx.quadraticCurveTo(...project(0, -stage.depth - .4), ...project(halfStage, -stage.depth + .95));
+  ctx.lineTo(...project(halfStage, -.25));
+  ctx.quadraticCurveTo(...project(0, .14), ...project(-halfStage, -.25));
+  ctx.closePath();
+  ctx.fillStyle = theme.raised;
+  ctx.fill();
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '500 11px "IBM Plex Mono", monospace';
+  ctx.fillStyle = theme.white;
+  ctx.fillText('STAGE', ...project(0, -stage.depth * .48));
+
+  if (level === 'Stalls') {
+    polygon(ctx, footprint(0, desk.z, desk.width, desk.depth).map(point => project(...point)), theme.raised, theme.controlBorder);
+    ctx.font = '500 8px "IBM Plex Mono", monospace';
+    ctx.fillStyle = theme.gray;
+    ctx.fillText('MIX', ...project(0, desk.z));
+  }
+}
+
+function labelSandsRows(ctx, project, seats, scale, active, theme) {
+  const rows = new Map();
+  for (const seat of seats) {
+    if (seat.category === 'vip-box') continue;
+    const marker = rows.get(seat.row);
+    if (!marker || seat.x < marker.x) rows.set(seat.row, seat);
+  }
+  const interval = scale < 11 ? 3 : scale < 16 ? 2 : 1;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.font = '500 9px "IBM Plex Mono", monospace';
+  const ordered = [...rows.values()].sort((first, second) => first.z - second.z);
+  for (const [index, marker] of ordered.entries()) {
+    const selected = active?.row === marker.row && active?.section.level === marker.section.level;
+    if (!selected && index % interval !== 0) continue;
+    const [x, y] = project(marker.x, marker.z);
+    ctx.fillStyle = selected ? theme.accent : theme.gray;
+    ctx.fillText(marker.row, x - 7, y);
+  }
+}
+
 export function createPlan(canvas, venue, seats, onSelect, onEnter, onHover) {
+  const theme = readBrandColors();
   let activeSeat = null;
   let level = 'All levels';
   let paintMode = 'ticket';
@@ -118,39 +183,44 @@ export function createPlan(canvas, venue, seats, onSelect, onEnter, onHover) {
     const minX = Math.min(-halfStage, ...drawnSeats.map(seat => seat.x - (seat.section.width ?? 1) / 2));
     const maxX = Math.max(halfStage, ...drawnSeats.map(seat => seat.x + (seat.section.width ?? 1) / 2));
     const maxZ = Math.max(1, ...drawnSeats.map(seat => seat.z + (seat.section.depth ?? 2) / 2));
-    const scale = Math.min((width - 44) / (maxX - minX), (height - 48) / (maxZ - minZ)) * zoom;
+    const padding = venue.mixDesk ? 62 : 48;
+    const scale = Math.min((width - 44) / (maxX - minX), (height - padding) / (maxZ - minZ)) * zoom;
     const project = (x, z) => [
       width / 2 + (x - (minX + maxX) / 2) * scale + offset.x,
       height / 2 + (z - (minZ + maxZ) / 2) * scale + offset.y,
     ];
-    ctx.fillStyle = '#141216';
-    ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = '#2d252d';
-    for (let x = 8; x < width; x += 20) {
-      for (let y = 8; y < height; y += 20) ctx.fillRect(x, y, 1, 1);
+    if (!venue.mixDesk) {
+      ctx.fillStyle = theme.black;
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = theme.line;
+      for (let x = 8; x < width; x += 20) {
+        for (let y = 8; y < height; y += 20) ctx.fillRect(x, y, 1, 1);
+      }
     }
 
     const plate = (x, z, w, d, fill, stroke) => {
       polygon(ctx, footprint(x, z, w, d).map(([px, pz]) => project(px, pz)), fill, stroke);
     };
-    if (venue.stage) {
+    if (venue.mixDesk) {
+      paintSandsContext(ctx, width, height, project, { minX, maxX, maxZ }, venue.stage, venue.mixDesk, level, theme);
+    } else if (venue.stage) {
       const { width: stageWidth, depth, runway, screen, thrust } = venue.stage;
-      plate(0, -depth / 2, stageWidth, depth, '#482229', '#af434e');
-      if (runway) plate(0, runway / 2, 3, runway, '#482229', '#af434e');
+      plate(0, -depth / 2, stageWidth, depth, theme.raised, theme.accent);
+      if (runway) plate(0, runway / 2, 3, runway, theme.raised, theme.accent);
       if (thrust === 'octagon') {
         polygon(ctx, Array.from({ length: 8 }, (_, i) => {
           const angle = (i + .5) * Math.PI / 4;
           return project(Math.cos(angle) * 3, runway + Math.sin(angle) * 3);
-        }), '#482229', '#af434e');
+        }), theme.raised, theme.accent);
       }
       const [x, y] = project(0, -depth / 2);
-      ctx.fillStyle = '#fee9e9';
+      ctx.fillStyle = theme.white;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = '600 11px "IBM Plex Mono", monospace';
       ctx.fillText(screen ? 'SCREEN' : 'STAGE', x, y);
     } else {
-      plate(0, maxZ / 2, 7.4, maxZ, '#22232b', '#495350');
+      plate(0, maxZ / 2, 7.4, maxZ, theme.raised, theme.controlBorder);
     }
 
     hitAreas = [];
@@ -164,9 +234,9 @@ export function createPlan(canvas, venue, seats, onSelect, onEnter, onHover) {
       ctx.globalAlpha = dimmed ? .23 : 1;
       if (seat.section.standing) {
         const { width: w, depth: d } = seat.section;
-        plate(seat.x, seat.z, w, d, color + (isActive ? '90' : '35'), isActive ? '#fff9f7' : color);
+        plate(seat.x, seat.z, w, d, color + (isActive ? '90' : '35'), isActive ? theme.white : color);
         ctx.font = '600 12px "IBM Plex Mono", monospace';
-        ctx.fillStyle = '#fff0ec';
+        ctx.fillStyle = theme.white;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(seat.section.id, x, y);
@@ -175,18 +245,22 @@ export function createPlan(canvas, venue, seats, onSelect, onEnter, onHover) {
       }
       const radius = Math.min(9, Math.max(1, scale * (venue.cabin ? .38 : venue.theatre ? .21 : .24)));
       ctx.beginPath();
-      ctx.arc(x, y, radius + (isActive ? 2 : 0), 0, Math.PI * 2);
-      ctx.fillStyle = isActive ? '#fff7f4' : color;
+      const seatRadius = radius + (isActive ? 2 : 0);
+      const wheelchairSpace = venue.mixDesk && seat.countsAsSeat === false;
+      if (venue.mixDesk) ctx.roundRect(x - seatRadius, y - seatRadius * .76, seatRadius * 2, seatRadius * 1.52, .7);
+      else ctx.arc(x, y, seatRadius, 0, Math.PI * 2);
+      ctx.fillStyle = isActive ? theme.white : color;
       const hidden = hiddenSeats.has(seat.id);
-      if (!hidden) ctx.fill();
-      if (isActive || hidden) {
+      if (!hidden && (!wheelchairSpace || isActive)) ctx.fill();
+      if (isActive || hidden || wheelchairSpace) {
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = hidden ? '#b6785d' : '#ff795f';
+        ctx.strokeStyle = hidden ? theme.gray : wheelchairSpace && !isActive ? color : theme.accent;
         ctx.stroke();
       }
       hitAreas.push({ seat, x, y, w: radius + 2, h: radius + 2 });
     }
     ctx.globalAlpha = 1;
+    if (venue.mixDesk) labelSandsRows(ctx, project, drawnSeats, scale, activeSeat, theme);
     if (venue.tickets && width >= 570) {
       ctx.font = '500 10px "IBM Plex Mono", monospace';
       ctx.textAlign = 'center';
@@ -195,9 +269,9 @@ export function createPlan(canvas, venue, seats, onSelect, onEnter, onHover) {
         if (section.standing || (level !== 'All levels' && section.level !== level)) continue;
         const [x, y] = project(section.x, section.z);
         ctx.globalAlpha = highlightedCategory && !sectionCategories(section).includes(highlightedCategory) ? .24 : 1;
-        ctx.fillStyle = '#201923';
+        ctx.fillStyle = theme.raised;
         ctx.fillRect(x - 12, y - 7, 24, 14);
-        ctx.fillStyle = '#fff0ec';
+        ctx.fillStyle = theme.white;
         ctx.fillText(section.id, x, y + .5);
       }
       ctx.globalAlpha = 1;

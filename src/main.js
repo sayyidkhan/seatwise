@@ -54,7 +54,7 @@ function venueHref(venue) {
 }
 
 function venueCard(venue) {
-  return `<a class="venue-card" href="${venueHref(venue)}" data-venue="${venue.id}" style="--venue-color:${venue.color}">
+  return `<a class="venue-card" href="${venueHref(venue)}" data-venue="${venue.id}">
     <div class="card-art">
       <canvas aria-hidden="true"></canvas>
       <span class="card-type">${venue.type}</span>
@@ -225,7 +225,8 @@ function viewer(venue, incomingSeat) {
   const isCinema = Boolean(venue.stage?.screen);
   const isTheatre = Boolean(venue.theatre);
   const lightingPreference = venue.display?.movingLights ? matchMedia('(prefers-reduced-motion: reduce)') : null;
-  const seatedCount = seats.filter(seat => !seat.section.standing).length.toLocaleString('en-SG');
+  const capacity = seats.filter(seat => !seat.section.standing && seat.countsAsSeat !== false);
+  const seatedCount = capacity.length.toLocaleString('en-SG');
   const metrics = tickets ? [['category', 'Category'], ['price', 'Event price'], ['distance', 'To stage'], ['view', 'View']]
     : isCinema ? [['distance', 'Screen distance'], ['angle', 'Screen angle'], ['offCentre', 'Off centre']]
       : venue.cabin ? [['type', 'Suite type'], ['cabin', 'Cabin'], ['privacy', 'Privacy']]
@@ -252,7 +253,7 @@ function viewer(venue, incomingSeat) {
   let lightingPlaying = Boolean(lightingPreference && !lightingPreference.matches);
 
   app.innerHTML = `${header(true)}
-    <main class="viewer frame ${tickets ? 'event-viewer' : ''}" id="main" tabindex="-1">
+    <main class="viewer frame ${tickets ? 'event-viewer' : ''} ${venue.mixDesk ? 'sands-viewer' : ''}" id="main" tabindex="-1">
       <div class="viewer-top">
         <div>
           <p class="eyebrow"><span></span> ${venue.type} / ${venue.place}</p>
@@ -274,7 +275,8 @@ function viewer(venue, incomingSeat) {
               <button type="button" data-mode="plan" aria-pressed="true">2D map</button>
               <button type="button" data-mode="pov" aria-pressed="false" disabled>Seat view</button>
             </div>
-            ${lightingPreference ? '<button type="button" class="lighting-button" data-lighting hidden disabled>Pause lights</button>' : ''}
+            ${venue.mixDesk ? '<button type="button" class="viewer-toolbar-action" data-sands-return hidden>Back to plan</button>' : ''}
+            ${lightingPreference ? '<button type="button" class="viewer-toolbar-action" data-lighting hidden disabled>Pause lights</button>' : ''}
             ${isTheatre ? `<div class="level-tabs" role="group" aria-label="Choose a theatre level">${levels.map((level, index) =>
               `<button type="button" data-level-tab="${level}" aria-pressed="${index === 0}">${level}</button>`).join('')}</div>`
               : levels.length > 1 ? `<label class="level-field" hidden>Level
@@ -295,7 +297,7 @@ function viewer(venue, incomingSeat) {
           <p class="viewer-hint" role="status"></p>
           ${isTheatre ? '<p class="plan-total" aria-live="polite"></p>' : ''}
           ${tickets ? ticketControls(tickets) : `<div class="legend" aria-label="Seat categories">${categories.map(key =>
-            `<span><i style="--dot:${seatColor(venue, key)}"></i>${categoryNames[key]}</span>`).join('')}<span><i style="--dot:#ff795f"></i>Selected</span></div>`}
+            `<span><i style="--dot:${seatColor(venue, key)}"></i>${categoryNames[key]}</span>`).join('')}<span><i class="selected-seat-key"></i>Selected</span></div>`}
           ${isCinema || venue.cabin ? quickSeatGrid(seats, venue) : ''}
         </section>
 
@@ -341,7 +343,8 @@ function viewer(venue, incomingSeat) {
         </aside>
       </div>
       ${tickets ? `<p class="model-note">Modelled seat counts, positions and sightlines are approximate. Historical ticket prices exclude fees. <a href="${venue.eventSource}" target="_blank" rel="noopener">Event listing</a> · <a href="${venue.officialVenue}" target="_blank" rel="noopener">Venue information</a></p>`
-        : `<p class="model-note">${isTheatre ? 'Level capacities follow the published plan. Seat positions, numbering and sightlines are modelled.'
+        : `<p class="model-note">${venue.mixDesk ? 'Row and seat labels follow the reference plan. Wheelchair positions are listed separately from seat capacity. Distances and sightlines are approximate.'
+          : isTheatre ? 'Level capacities follow the published plan. Seat positions, numbering and sightlines are modelled.'
           : isCinema ? 'Demo seat numbering and estimated sightlines. No live availability.' : 'Unofficial cabin concept. Suite geometry is approximate.'}
           ${venue.officialVenue ? ` <a href="${venue.officialVenue}" target="_blank" rel="noopener">Published seating plan</a>` : ''}</p>`}
     </main>${footer()}`;
@@ -397,8 +400,10 @@ function viewer(venue, incomingSeat) {
     }
     const counter = $('.plan-total');
     if (counter) {
-      const onLevel = seats.filter(seat => seat.section.level === level).length.toLocaleString('en-SG');
-      counter.textContent = level + ' · ' + onLevel + ' of ' + seatedCount + ' seats';
+      const onLevel = capacity.filter(seat => seat.section.level === level).length.toLocaleString('en-SG');
+      const wheelchairSpaces = seats.filter(seat => seat.section.level === level && seat.countsAsSeat === false).length;
+      counter.textContent = level + ' · ' + onLevel + ' of ' + seatedCount + ' seats' +
+        (wheelchairSpaces ? ' · ' + wheelchairSpaces + ' wheelchair positions' : '');
     }
   }
 
@@ -456,6 +461,7 @@ function viewer(venue, incomingSeat) {
     const hidden = selected && hiddenSuites.has(selected.id);
     $('[data-enter]').disabled = !selected || failure || hidden || editingLayout;
     $('[data-enter]').textContent = mode === 'pov' ? exitLabel : enterLabel;
+    $('[data-enter]').hidden = Boolean(venue.mixDesk && mode === 'pov');
     $('[data-clear]').disabled = !selected && !sectionInput.value;
     const pin = $('[data-compare]');
     const isPinned = selected && compare.some(seat => seat.id === selected.id);
@@ -499,9 +505,14 @@ function viewer(venue, incomingSeat) {
       if (!failure) requested3D = nextMode;
       return;
     }
-    if (nextMode === 'pov' && mode !== 'pov') returnMode = mode;
+    const previousMode = mode;
+    if (nextMode === 'pov' && previousMode !== 'pov') returnMode = previousMode;
     mode = nextMode;
     requested3D = nextMode;
+    if (venue.mixDesk) {
+      $('#main').dataset.viewMode = mode;
+      $('[data-sands-return]').hidden = mode !== 'pov';
+    }
     mapCanvas.hidden = mode !== 'plan';
     sceneLayer.hidden = mode === 'plan';
     const level = $('.level-field');
@@ -523,7 +534,12 @@ function viewer(venue, incomingSeat) {
     $('.viewer-hint').textContent = notice || (editingLayout ? 'Click a suite to hide it, or click its outline to restore it.' : hint[mode]);
     refreshSelection();
     if (mode === 'pov') {
-      $('.viewport').scrollIntoView({ block: 'nearest' });
+      const target = venue.mixDesk ? $('.viewport-toolbar') : $('.viewport');
+      target.scrollIntoView({ block: venue.mixDesk ? 'start' : 'nearest' });
+    }
+    if (venue.mixDesk && previousMode !== mode) {
+      if (mode === 'pov') $('.viewport').focus({ preventScroll: true });
+      if (previousMode === 'pov') modeButtons.find(button => button.dataset.mode === mode).focus({ preventScroll: true });
     }
   }
 
@@ -564,6 +580,7 @@ function viewer(venue, incomingSeat) {
     if (mode === 'pov') setMode(returnMode);
     else enterSeat();
   }, events);
+  $('[data-sands-return]')?.addEventListener('click', () => setMode('plan'), events);
   $('[data-clear]').addEventListener('click', () => setSeat(null), events);
   $('[data-compare]').addEventListener('click', () => {
     const pinned = compare.some(seat => seat.id === selected.id);

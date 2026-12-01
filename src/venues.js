@@ -1,7 +1,8 @@
 import { apex } from './apex.js';
 import { cabin, cabinRows, cinema, suiteDetails } from './interiors.js';
+import { sands } from './sands.js';
 import { stadium } from './stadium.js';
-import { sands, star } from './theatres.js';
+import { star } from './theatres.js';
 
 export const venues = [stadium, apex, sands, star, cinema, cabin];
 
@@ -72,6 +73,12 @@ function theatrePosition(section, row, number, count) {
 
 export function makeSeats(venue) {
   return venue.sections.flatMap(section => {
+    if (section.positions) return section.positions.map(position => {
+      const { row, number, category } = position;
+      const label = category === 'vip-box' ? row + ' · Seat ' + number
+        : category === 'accessible' ? 'Row ' + row + ' · Wheelchair ' + number : 'Row ' + row + ' · Seat ' + number;
+      return { ...position, id: [section.id, row, number].join('-'), section, label };
+    });
     if (section.standing) {
       return [{
         id: section.id, section, row: '–', number: '–', category: section.category ?? 'standing',
@@ -86,7 +93,7 @@ export function makeSeats(venue) {
       const rowCount = section.rowSeatCounts?.[r] ?? section.seats;
       const gap = venue.cabin && Number(row) >= 19 ? 2.05 : 0;
       for (let n = 0; n < rowCount; n++) {
-        const number = section.number ?? String((section.rowSeatStarts?.[r] ?? firstSeat) + n);
+        const number = section.number ?? String(firstSeat + n);
         const style = venue.cabin ? suiteDetails({ number, row }) : null;
         const cabinOffset = style?.type.includes('True window') ? Math.sign(section.x) * .24
           : style?.companion ? -Math.sign(section.x) * .14 : 0;

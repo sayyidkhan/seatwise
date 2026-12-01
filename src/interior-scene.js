@@ -132,9 +132,9 @@ function addTheatre(scene, interior, venue, box, detail) {
   const { width, depth, height } = venue.stage;
   const sands = venue.id === 'sands';
   const trim = sands ? '#c1934f' : '#60403c';
-  const portalHeight = sands ? 8.6 : 9.6;
-  const portalZ = -.84;
-  const drapeZ = -depth * .40;
+  const portalHeight = sands ? height + venue.stage.openingHeight : 9.6;
+  const portalZ = sands ? -venue.stage.apron / 2 : -.84;
+  const drapeZ = sands ? portalZ - 1.2 : -depth * .40;
   const wood = slatTexture(sands ? ['#543725', '#a47548', '#bd905b'] : ['#211713', '#4d3529', '#6a4937'], 57);
 
   box(width + 3.9, sands ? .76 : .38, .74, 0, portalHeight, portalZ, trim, { glow: sands ? .12 : 0 });
@@ -152,7 +152,13 @@ function addTheatre(scene, interior, venue, box, detail) {
     for (let i = -22; i <= 22; i++) box(.075, .28, .08, i * width / 46, portalHeight + .11, portalZ + .41, '#e2b970', { glow: .21 });
   }
   addCurtain(scene, width * .96, portalHeight - height + .11, height, drapeZ, sands);
-  const spill = new THREE.PointLight(sands ? '#ffd5a1' : '#f1b280', sands ? 138 : 93, 43, 1.28);
+  if (venue.mixDesk) {
+    const desk = venue.mixDesk;
+    box(desk.width, .69, desk.depth, 0, desk.y + .25, desk.z, '#292127');
+    box(desk.width - .38, .07, .50, 0, desk.y + .63, desk.z - .25, '#40323b');
+    for (const x of [-.92, 0, .92]) box(.53, .024, .21, x, desk.y + .675, desk.z - .25, '#a28b81', { glow: .14 });
+  }
+  const spill = new THREE.PointLight(sands ? '#ffe3ca' : '#f1b280', sands ? 86 : 93, 43, 1.28);
   spill.position.set(0, portalHeight * .71, .9);
   scene.add(spill);
 }
@@ -172,33 +178,33 @@ export function addAuditorium(scene, venue, box) {
   return { setMode(mode) { interior.visible = mode === 'pov'; } };
 }
 
-export function addSuiteScreen(scene, seat) {
+export function addSuiteScreen(scene, seat, theme) {
   const details = suiteDetails(seat);
   const map = texture(384, 226, (ctx, width, height) => {
     const wash = ctx.createLinearGradient(0, height, width, 0);
-    wash.addColorStop(0, '#101e36');
-    wash.addColorStop(1, '#244c73');
+    wash.addColorStop(0, theme.black);
+    wash.addColorStop(1, theme.raised);
     ctx.fillStyle = wash;
     ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = '#ef984f';
+    ctx.fillStyle = theme.accent;
     ctx.fillRect(18, 23, 24, 3);
-    ctx.fillStyle = '#ffd8af';
+    ctx.fillStyle = theme.gray;
     ctx.font = '600 13px sans-serif';
     ctx.fillText('BANDWAGON  /  CABIN PREVIEW', 50, 30);
-    ctx.fillStyle = '#f1f7fc';
+    ctx.fillStyle = theme.white;
     ctx.font = '700 79px sans-serif';
     ctx.fillText(seat.id, 17, 128);
     ctx.font = '500 17px sans-serif';
     ctx.fillText(details.type, 21, 155);
-    ctx.fillStyle = '#a8cadf';
+    ctx.fillStyle = theme.gray;
     ctx.font = '600 13px sans-serif';
     ctx.fillText('A350  ·  BUSINESS CLASS', 22, 193);
     ctx.beginPath();
-    ctx.strokeStyle = '#a6cce879';
+    ctx.strokeStyle = theme.controlBorder;
     ctx.lineWidth = 2;
     ctx.arc(width - 29, height - 34, 51, Math.PI, Math.PI * 1.56);
     ctx.stroke();
-    ctx.fillStyle = '#ffd074';
+    ctx.fillStyle = theme.accent;
     ctx.fillRect(width - 31, height - 87, 5, 5);
   });
   return panel(scene, .67, .43, map, seat.x, .991, seat.z - .973, 0, false);

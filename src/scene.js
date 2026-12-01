@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { readBrandColors } from './brand.js';
 import { addConcertScenery } from './concert-scene.js';
 import { addAuditorium, addCabinInterior, addSuiteScreen } from './interior-scene.js';
 import { seatColor, sectionCategories } from './venues.js';
@@ -37,7 +38,7 @@ function batchBoxes(scene) {
   }
 }
 
-function buildModel(scene, venue, seats) {
+function buildModel(scene, venue, seats, theme) {
   const meshes = [];
   const materials = new Map();
   const lastZ = Math.max(...seats.map(seat => seat.z + 2));
@@ -117,9 +118,9 @@ function buildModel(scene, venue, seats) {
   );
   regularSeats.forEach((seat, i) => {
     const { x, y, z, angle } = seat;
-    const color = new THREE.Color(seatColor(venue, seat.category));
     const isAccessible = seat.category === 'accessible';
-    const seatUnderFloor = cinema && isAccessible;
+    const color = new THREE.Color(venue.mixDesk && !isAccessible ? venue.upholstery : seatColor(venue, seat.category));
+    const seatUnderFloor = (cinema || venue.mixDesk) && isAccessible;
     place(cushion, x, seatUnderFloor ? -15 : y + (isAccessible ? .07 : .36), z, angle);
     cushion.setMatrixAt(i, position.matrix);
     cushion.setColorAt(i, color);
@@ -133,8 +134,9 @@ function buildModel(scene, venue, seats) {
     back.setMatrixAt(i, position.matrix);
     back.setColorAt(i, color.clone().multiplyScalar(.78));
     if (seatUnderFloor) {
-      box(.83, .028, .86, x, y + .03, z, '#647466', { seat });
-      box(.53, .025, .59, x, y + .054, z, '#8fa991');
+      const bayWidth = cinema ? .83 : .43;
+      box(bayWidth, .028, .83, x, y + .03, z, '#647466', { seat });
+      box(bayWidth * .64, .025, .56, x, y + .054, z, '#8fa991');
     } else if (cinema) {
       for (const side of [-1, 1]) {
         box(.108, .16, .72, x + side * .42, y + .53, z - .04, '#84715b');
@@ -184,7 +186,7 @@ function buildModel(scene, venue, seats) {
           unitBox(.10, .75, .73, -side * .56, .38, .32, '#766d70'),
           unitBox(.82, .54, .43, 0, .27, -.78, '#3f3940'),
           unitBox(.75, .52, .09, 0, .99, -1.03, '#25252c'),
-          addSuiteScreen(scene, seat),
+          addSuiteScreen(scene, seat, theme),
           unitBox(.35, .07, .67, side * .37, .71, -.29, '#d1b498'),
         ];
         if (window) {
@@ -235,6 +237,7 @@ function buildModel(scene, venue, seats) {
 }
 
 export function createScene(container, venue, seats, { select, enter }) {
+  const theme = readBrandColors();
   const stageShow = Boolean(venue.display?.movingLights);
   const coolShow = Boolean(venue.display?.flatRoof);
   const cinema = Boolean(venue.stage?.screen);
@@ -260,11 +263,11 @@ export function createScene(container, venue, seats, { select, enter }) {
   light.position.set(-15, 25, 12);
   scene.add(light);
   const stageColor = coolShow ? '#bfd8ff' : stageShow ? '#c6b4ff' : cinema ? '#e8b279' : venue.color;
-  const stageLight = new THREE.PointLight(stageColor, stageShow ? 166 : cinema ? 35 : 86, 46, 1.05);
+  const stageLight = new THREE.PointLight(stageColor, stageShow ? 166 : cinema ? 35 : venue.mixDesk ? 52 : 86, 46, 1.05);
   stageLight.position.set(0, 7, 0);
   scene.add(stageLight);
 
-  const { meshes, dividers, cabinUnits, pens, cushion, back, regularSeats, scenery, lastZ, halfWidth } = buildModel(scene, venue, seats);
+  const { meshes, dividers, cabinUnits, pens, cushion, back, regularSeats, scenery, lastZ, halfWidth } = buildModel(scene, venue, seats, theme);
   const camera = new THREE.PerspectiveCamera(50, 1, .065, 420);
   const target = new THREE.Vector3(0, lastZ * .06, lastZ * .45);
   const span = Math.max(lastZ, halfWidth * 1.65);
@@ -281,7 +284,7 @@ export function createScene(container, venue, seats, { select, enter }) {
 
   const marker = new THREE.Mesh(
     new THREE.RingGeometry(venue.tickets ? .41 : .32, venue.tickets ? .58 : .38, 28),
-    new THREE.MeshBasicMaterial({ color: '#fff8f2', side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color: theme.white, side: THREE.DoubleSide }),
   );
   marker.rotation.x = -Math.PI / 2;
   marker.visible = false;
@@ -436,7 +439,9 @@ export function createScene(container, venue, seats, { select, enter }) {
     const focusZ = venue.cabin ? currentSeat.z - 2 : cinema ? -venue.stage.depth + .38 : -3;
     const together = currentSeat.category === 'companion' && openDividers.has(currentSeat.row);
     const focusX = venue.cabin ? currentSeat.x - (together ? Math.sign(currentSeat.x) * .48 : 0) : 0;
-    const focusY = venue.cabin ? (bed ? 2.2 : 1.12) : (venue.stage.screen ? venue.stage.bottom + venue.stage.screenHeight / 2 : venue.stage.height + 2.1);
+    const focusHeight = cinema ? venue.stage.bottom + venue.stage.screenHeight / 2
+      : venue.mixDesk ? venue.stage.height + venue.stage.openingHeight * .33 : (venue.stage?.height ?? 0) + 2.1;
+    const focusY = venue.cabin ? (bed ? 2.2 : 1.12) : focusHeight;
     const distance = Math.hypot(focusX - camera.position.x, focusZ - camera.position.z);
     yaw = Math.atan2(focusX - camera.position.x, camera.position.z - focusZ);
     pitch = Math.atan2(focusY - camera.position.y, distance);
